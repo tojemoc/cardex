@@ -21,7 +21,7 @@
     "serialize-javascript": ">=7.0.3"
   },
   "dependencies": {
-    "@undecaf/barcode-detector-polyfill": "^0.9.23",
+    "@undecaf/barcode-detector-polyfill": "^0.9.24",
     "jsbarcode": "^3.12.3",
     "qrcode": "^1.5.4"
   }
