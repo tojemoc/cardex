@@ -48,13 +48,54 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+      - name: Inspect existing release commit
+        id: existing
+        run: |
+          git fetch --tags origin
+          {
+            echo "package_version=$(node -p "require('./package.json').version")"
+            echo "tag=$(git tag --points-at HEAD --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check release publication
+        id: published
+        uses: actions/github-script@v9
+        env:
+          TAG: ${{ steps.existing.outputs.tag }}
+        with:
+          script: |
+            const tag = process.env.TAG;
+            if (!tag) {
+              core.setOutput('published', 'false');
+              return;
+            }
+            try {
+              const release = await github.rest.repos.getReleaseByTag({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                tag,
+              });
+              core.setOutput('published', release.data.draft || release.data.prerelease ? 'false' : 'true');
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              core.setOutput('published', 'false');
+            }
+
       - name: Bump version
         id: version
         env:
           BUMP: ${{ inputs.bump }}
+          EXISTING_TAG: ${{ steps.existing.outputs.tag }}
+          PACKAGE_VERSION: ${{ steps.existing.outputs.package_version }}
+          RELEASE_PUBLISHED: ${{ steps.published.outputs.published }}
         run: |
-          npm version "$BUMP"
-          version="$(node -p "require('./package.json').version")"
+          if [ -n "$EXISTING_TAG" ] && [ "$PACKAGE_VERSION" = "${EXISTING_TAG#v}" ] && [ "$RELEASE_PUBLISHED" = "false" ]; then
+            echo "Reusing unfinished release commit $EXISTING_TAG"
+            version="$PACKAGE_VERSION"
+          else
+            npm version "$BUMP"
+            version="$(node -p "require('./package.json').version")"
+          fi
           {
             echo "version=$version"
             echo "tag=v$version"
@@ -65,6 +106,23 @@ jobs:
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: git push --atomic origin HEAD:main "refs/tags/$TAG:refs/tags/$TAG"
+
+  dispatch-staging:
+    runs-on: self-hosted
+    name: Dispatch staging deployment
+    needs: version
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'staging.yml',
+              ref: 'main',
+            });
 
   deploy-worker-production:
     runs-on: self-hosted
@@ -170,4 +228,5 @@ jobs:
           tag_name: ${{ needs.version.outputs.tag }}
           name: ${{ needs.version.outputs.tag }}
           target_commitish: ${{ needs.version.outputs.sha }}
+          prerelease: false
           generate_release_notes: true
