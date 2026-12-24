@@ -23,9 +23,13 @@ concurrency:
 jobs:
   version:
     runs-on: self-hosted
-    name: Bump version and create release
+    name: Bump version
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,20 +55,16 @@ jobs:
         run: |
           npm version "$BUMP"
           version="$(node -p "require('./package.json').version")"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Push version commit and tag
-        run: |
-          git push origin HEAD:main
-          git push origin "${{ steps.version.outputs.tag }}"
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: ${{ steps.version.outputs.tag }}
-          generate_release_notes: true
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: git push --atomic origin HEAD:main "refs/tags/$TAG:refs/tags/$TAG"
 
   deploy-worker-production:
     runs-on: self-hosted
@@ -76,8 +76,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          # Check out main after versioning so the deploy includes the release commit.
-          ref: main
+          # Deploy the exact commit published by the version job.
+          ref: ${{ needs.version.outputs.sha }}
+
+      - name: Reject superseded release
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          git fetch --tags origin
+          latest="$(git tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
+          if [ "$latest" != "$TAG" ]; then
+            echo "Release $TAG is superseded by $latest; refusing to change production." >&2
+            exit 1
+          fi
 
       - uses: actions/setup-node@v6
         with:
@@ -102,14 +113,27 @@ jobs:
   deploy-frontend-production:
     runs-on: self-hosted
     name: Deploy Frontend (production)
-    needs: deploy-worker-production
+    needs:
+      - version
+      - deploy-worker-production
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: main
+          ref: ${{ needs.version.outputs.sha }}
+
+      - name: Reject superseded release
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          git fetch --tags origin
+          latest="$(git tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
+          if [ "$latest" != "$TAG" ]; then
+            echo "Release $TAG is superseded by $latest; refusing to change production." >&2
+            exit 1
+          fi
 
       - uses: actions/setup-node@v6
         with:
@@ -137,3 +161,37 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: worker
           command:   pages deploy ../dist --project-name=vibecoded-stocard --branch=main
+
+  publish-release:
+    runs-on: self-hosted
+    name: Publish GitHub release
+    needs:
+      - version
+      - deploy-worker-production
+      - deploy-frontend-production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.version.outputs.sha }}
+
+      - name: Reject superseded release
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          git fetch --tags origin
+          latest="$(git tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
+          if [ "$latest" != "$TAG" ]; then
+            echo "Release $TAG is superseded by $latest; refusing to change production." >&2
+            exit 1
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ needs.version.outputs.sha }}
+          generate_release_notes: true

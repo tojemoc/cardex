@@ -46,10 +46,10 @@ Production deploys are **manually dispatched** from GitHub Actions, not tag or b
 
 Use the **Release to Production** workflow → **Run workflow** on `main` and choose the semantic version bump (`patch`, `minor`, or `major`). The workflow:
 1. Runs `npm version <bump>`, updating `package.json` and `package-lock.json`
-2. Commits that bump, creates the matching `v*` tag, pushes the commit to `main`, and publishes the tag
-3. Creates the GitHub release
-4. Deploys the Worker and frontend (via `wrangler pages deploy`) to production
+2. Commits that bump, creates the matching `v*` tag, and atomically pushes both the commit and tag
+3. Deploys the Worker and frontend (via `wrangler pages deploy`) from that exact release commit
+4. Creates the GitHub release only after both production deploys succeed
 
-Do not push release tags manually. The in-app version shown in Settings comes from `package.json` at build time (`__APP_VERSION__` in `vite.config.ts`), so the workflow's version bump is required for the UI to show the new version.
+If a deploy or release publish step fails, use **Re-run failed jobs** on the same workflow run; it reuses the published version and commit instead of bumping again, and refuses to overwrite a newer release. Do not push release tags manually. The in-app version shown in Settings comes from `package.json` at build time (`__APP_VERSION__` in `vite.config.ts`), so the workflow's version bump is required for the UI to show the new version.
 
 **Ignore `pages-build-deployment` in GitHub Actions** — that is Cloudflare Pages' optional Git-integration build on `main` pushes. Production frontend deploys go through the manually dispatched **Release to Production** workflow, not that job.
