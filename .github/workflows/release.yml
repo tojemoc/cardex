@@ -1,24 +1,82 @@
 name: Release to Production
 
 on:
-  push:
-    tags:
-      - 'v*'   # triggers on v2.1.0, v2.2.0, etc.
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semantic version increment for this production release
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: self-hosted
+    name: Bump version and create release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+
+      - name: Require release from main
+        run: test "$GITHUB_REF" = "refs/heads/main"
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Bump version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          npm version "$BUMP"
+          version="$(node -p "require('./package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Push version commit and tag
+        run: |
+          git push origin HEAD:main
+          git push origin "${{ steps.version.outputs.tag }}"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.tag }}
+          generate_release_notes: true
+
   deploy-worker-production:
     runs-on: self-hosted
     name: Deploy Worker (production)
+    needs: version
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
         with:
-          # Fetch full history so we can resolve which branch the tag is on
           fetch-depth: 0
-          # Check out main explicitly — tag pushes otherwise leave the
-          # repo in detached HEAD, which Cloudflare Pages sees as "HEAD"
-          # instead of "main" and fails the production branch check.
+          # Check out main after versioning so the deploy includes the release commit.
           ref: main
 
       - uses: actions/setup-node@v6
@@ -46,7 +104,7 @@ jobs:
     name: Deploy Frontend (production)
     needs: deploy-worker-production
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -79,8 +137,3 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: worker
           command:   pages deploy ../dist --project-name=vibecoded-stocard --branch=main
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          generate_release_notes: true
