@@ -48,14 +48,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Inspect existing release commit
+      - name: Inspect latest release tag
         id: existing
         run: |
           git fetch --tags origin
-          {
-            echo "package_version=$(node -p "require('./package.json').version")"
-            echo "tag=$(git tag --points-at HEAD --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)"
-          } >> "$GITHUB_OUTPUT"
+          echo "tag=$(git tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)" >> "$GITHUB_OUTPUT"
 
       - name: Check release publication
         id: published
@@ -81,28 +78,16 @@ jobs:
               core.setOutput('published', 'false');
             }
 
-      - name: Bump version
+      - name: Prepare release version
         id: version
         env:
           BUMP: ${{ inputs.bump }}
-          EXISTING_TAG: ${{ steps.existing.outputs.tag }}
-          PACKAGE_VERSION: ${{ steps.existing.outputs.package_version }}
+          LATEST_TAG: ${{ steps.existing.outputs.tag }}
           RELEASE_PUBLISHED: ${{ steps.published.outputs.published }}
-        run: |
-          if [ -n "$EXISTING_TAG" ] && [ "$PACKAGE_VERSION" = "${EXISTING_TAG#v}" ] && [ "$RELEASE_PUBLISHED" = "false" ]; then
-            echo "Reusing unfinished release commit $EXISTING_TAG"
-            version="$PACKAGE_VERSION"
-          else
-            npm version "$BUMP"
-            version="$(node -p "require('./package.json').version")"
-          fi
-          {
-            echo "version=$version"
-            echo "tag=v$version"
-            echo "sha=$(git rev-parse HEAD)"
-          } >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/prepare-release.sh "$BUMP" "$LATEST_TAG" "$RELEASE_PUBLISHED"
 
       - name: Push version commit and tag
+        if: steps.version.outputs.reused != 'true'
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: git push --atomic origin HEAD:main "refs/tags/$TAG:refs/tags/$TAG"

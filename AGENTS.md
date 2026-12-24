@@ -50,6 +50,6 @@ Use the **Release to Production** workflow → **Run workflow** on `main` and ch
 3. Deploys the Worker and frontend (via `wrangler pages deploy`) from that exact release commit
 4. Creates the GitHub release only after both production deploys succeed
 
-If a deploy or release publish step fails, use **Re-run failed jobs** on the same workflow run; it reuses the published version and commit instead of bumping again, and refuses to overwrite a newer release. Do not push release tags manually. The in-app version shown in Settings comes from `package.json` at build time (`__APP_VERSION__` in `vite.config.ts`), so the workflow's version bump is required for the UI to show the new version.
+The workflow refuses to start another bump while the latest stable tag lacks a published GitHub release. If any release step fails, use **Re-run failed jobs** on the same workflow run; the retry resumes that release commit even if `main` has advanced, and refuses to overwrite a newer release. Do not push release tags manually. The in-app version shown in Settings comes from `package.json` at build time (`__APP_VERSION__` in `vite.config.ts`), so the workflow's version bump is required for the UI to show the new version.
 
 **Ignore `pages-build-deployment` in GitHub Actions** — that is Cloudflare Pages' optional Git-integration build on `main` pushes. Production frontend deploys go through the manually dispatched **Release to Production** workflow, not that job.
