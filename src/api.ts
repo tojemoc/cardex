@@ -39,7 +39,8 @@ export const authRegisterFinish = (body: unknown)    => request<AuthResponse & {
 export const authLoginBegin     = ()                  => request<{ options: PublicKeyCredentialRequestOptionsJSON; error?: string }>('/auth/login/begin',     'POST', {});
 export const authLoginFinish    = (body: unknown)    => request<AuthResponse & { error?: string }>('/auth/login/finish',    'POST', body);
 export const authMagicSend      = (email: string)    => request<{ ok: boolean; error?: string }>('/auth/magic/send',   'POST', { email });
-export const authMagicVerify    = (token: string)    => request<AuthResponse & { error?: string }>('/auth/magic/verify', 'POST', { token });
+export const authMagicVerify    = (token: string, email?: string) =>
+  request<AuthResponse & { error?: string }>('/auth/magic/verify', 'POST', { token, email });
 
 export const authPasskeySetupSend = (email: string) =>
   request<{ ok?: boolean; error?: string; detail?: string }>('/auth/passkey/setup/send', 'POST', { email });
@@ -88,12 +89,12 @@ export type MagicVerifyRequestResult =
   | { status: 'ok'; data: AuthResponse }
   | { status: 'fail'; transient: boolean; error?: string };
 
-export async function authMagicVerifyRequest(token: string): Promise<MagicVerifyRequestResult> {
+export async function authMagicVerifyRequest(token: string, email?: string): Promise<MagicVerifyRequestResult> {
   try {
     const res = await fetch(`${API_BASE}/auth/magic/verify`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ token }),
+      body:    JSON.stringify({ token, email }),
     });
     let data: AuthResponse & { error?: string };
     try {

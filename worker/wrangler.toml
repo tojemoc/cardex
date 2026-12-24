@@ -8,6 +8,15 @@ compatibility_flags   = ["nodejs_compat"]
 binding = "CARDEX_KV"
 id      = "c10dfc1b686d4d95a207bc18f5f96573"
 
+# Atomic single-use magic-link / passcode consume (one DO per credential).
+[[durable_objects.bindings]]
+name = "MAGIC_LINK_GATE"
+class_name = "CardexMagicLinkGate"
+
+[[migrations]]
+tag = "v1-cardex-magic-link-gate"
+new_sqlite_classes = ["CardexMagicLinkGate"]
+
 # ── Production vars ────────────────────────────────────────────
 [vars]
 FRONTEND_ORIGIN  = "https://cardex.tjm.sk"
@@ -29,6 +38,10 @@ name = "cardex-api-staging"
 [[env.staging.kv_namespaces]]
 binding = "CARDEX_KV"
 id      = "29f06f6ce72b4c61b0223da13dda1346"
+
+[[env.staging.durable_objects.bindings]]
+name = "MAGIC_LINK_GATE"
+class_name = "CardexMagicLinkGate"
 
 [env.staging.vars]
 FRONTEND_ORIGIN  = "https://cardex-staging.pages.dev"

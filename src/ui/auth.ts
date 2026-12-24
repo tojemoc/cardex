@@ -2,6 +2,7 @@ import { registerWithPasskey }          from '../auth/passkey.js';
 import { loginWithPasskey }             from '../auth/passkey.js';
 import {
   sendMagicLink,
+  verifyMagicToken,
   verifyMagicTokenResilient,
   peekMagicTokenFromUrl,
   clearMagicTokenFromUrl,
@@ -19,6 +20,9 @@ import type { AuthResponse }           from '../types.js';
 
 type Panel = 'login' | 'register' | 'magic';
 
+let magicRecipient = '';
+let magicFlowId    = 0;
+
 export function showPanel(panel: Panel): void {
   const ids: Record<Panel, string> = {
     login:    'auth-login-panel',
@@ -29,13 +33,42 @@ export function showPanel(panel: Panel): void {
     const el = document.getElementById(id);
     if (el) el.style.display = key === panel ? 'flex' : 'none';
   }
+  if (panel !== 'magic') magicFlowId++;
   if (panel === 'magic') {
+    resetMagicPanel();
     setTimeout(() => document.getElementById('magic-email')?.focus(), 50);
   }
   if (panel === 'register') {
     resetRegisterPanel();
     setTimeout(() => document.getElementById('reg-email')?.focus(), 50);
   }
+}
+
+function resetMagicPanel(): void {
+  magicFlowId++;
+  magicRecipient       = '';
+  const emailEl = document.getElementById('magic-email') as HTMLInputElement | null;
+  const codeEl  = document.getElementById('magic-code') as HTMLInputElement | null;
+  const sendBtn = document.getElementById('magic-btn') as HTMLButtonElement | null;
+  const codeBtn = document.getElementById('magic-code-btn') as HTMLButtonElement | null;
+  const success = document.getElementById('magic-success');
+  if (emailEl) emailEl.style.display = '';
+  if (codeEl) {
+    codeEl.value         = '';
+    codeEl.style.display = 'none';
+  }
+  if (sendBtn) {
+    sendBtn.style.display = '';
+    sendBtn.disabled      = false;
+    sendBtn.textContent   = 'Send Magic Link';
+  }
+  if (codeBtn) {
+    codeBtn.style.display = 'none';
+    codeBtn.disabled      = false;
+    codeBtn.textContent   = 'Verify Passcode';
+  }
+  success?.classList.remove('show');
+  if (success) success.textContent = '';
 }
 
 function resetRegisterPanel(): void {
@@ -191,22 +224,66 @@ export async function handleMagicSend(): Promise<void> {
   const btn = document.getElementById('magic-btn') as HTMLButtonElement;
   btn.disabled    = true;
   btn.textContent = 'Sending…';
+  magicRecipient  = '';
+  const flowId    = magicFlowId;
 
   try {
     const { ok, error } = await sendMagicLink(email);
+    if (flowId !== magicFlowId) return;
     if (error) { showAuthError('magic', error); return; }
     if (ok) {
-      emailEl.style.display = 'none';
-      btn.style.display     = 'none';
-      showAuthSuccess('magic', `✉️ Link sent to ${email} — check your inbox. Expires in 15 minutes.`);
+      const codeEl  = document.getElementById('magic-code') as HTMLInputElement;
+      const codeBtn = document.getElementById('magic-code-btn') as HTMLButtonElement;
+      emailEl.style.display  = 'none';
+      btn.style.display      = 'none';
+      codeEl.style.display   = '';
+      codeBtn.style.display  = '';
+      magicRecipient         = email;
+      showAuthSuccess('magic', `✉️ Sign-in email sent to ${email}. Open its button on this device, or enter its 6-digit passcode here.`);
+      codeEl.focus();
     }
   } catch {
-    showAuthError('magic', 'Could not send email. Check your connection.');
+    if (flowId === magicFlowId) showAuthError('magic', 'Could not send email. Check your connection.');
   } finally {
-    if (btn.style.display !== 'none') {
+    if (flowId === magicFlowId && btn.style.display !== 'none') {
       btn.disabled    = false;
       btn.textContent = 'Send Magic Link';
     }
+  }
+}
+
+export async function handleMagicCodeVerify(): Promise<AuthResponse | null> {
+  const email  = magicRecipient;
+  const flowId = magicFlowId;
+  const code   = (document.getElementById('magic-code') as HTMLInputElement).value.trim();
+  if (!email) {
+    showAuthError('magic', 'Request a sign-in email first');
+    return null;
+  }
+  if (!/^\d{6}$/.test(code)) {
+    showAuthError('magic', 'Enter the 6-digit passcode from the email');
+    return null;
+  }
+
+  setLoading('magic-code-btn', true, 'Verify Passcode');
+  try {
+    const result = await verifyMagicToken(code, email);
+    if (flowId !== magicFlowId) return null;
+    if (result.error || !result.token) {
+      const msg = result.error === 'Link expired or already used'
+        ? 'That passcode is invalid or expired. Check the email or request a new one.'
+        : result.error ?? 'Verification failed';
+      showAuthError('magic', msg);
+      return null;
+    }
+    return result;
+  } catch {
+    if (flowId === magicFlowId) {
+      showAuthError('magic', 'Verification failed — please try again.');
+    }
+    return null;
+  } finally {
+    if (flowId === magicFlowId) setLoading('magic-code-btn', false, 'Verify Passcode');
   }
 }
 

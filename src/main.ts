@@ -3,7 +3,7 @@ import { syncOnOpen }                from './cards/sync.js';
 import { loadFromLocalStorage }     from './cards/store.js';
 import {
   showPanel, showAuthScreen, handleRegisterSendEmail,
-  handleLogin, handleMagicSend, handleMagicVerify, handlePasskeySetupVerify,
+  handleLogin, handleMagicSend, handleMagicCodeVerify, handleMagicVerify, handlePasskeySetupVerify,
 } from './ui/auth.js';
 import {
   renderCards, filterByCategory, openDetail,
@@ -87,6 +87,10 @@ function wire(): void {
   });
   on('register-btn',     'click', () => void handleRegisterSendEmail());
   on('magic-btn',        'click', () => handleMagicSend());
+  on('magic-code-btn',   'click', async () => {
+    const r = await handleMagicCodeVerify();
+    if (r) { saveSession(r); await bootMainApp(); }
+  });
   on('show-register',    'click', () => showPanel('register'));
   on('show-login',       'click', () => showPanel('login'));
   on('show-magic-login', 'click', () => showPanel('magic'));
@@ -97,6 +101,11 @@ function wire(): void {
   // Magic email — submit on Enter
   on('magic-email', 'keydown', (e) => {
     if ((e as KeyboardEvent).key === 'Enter') handleMagicSend();
+  });
+  on('magic-code', 'keydown', (e) => {
+    if ((e as KeyboardEvent).key === 'Enter') {
+      document.getElementById('magic-code-btn')?.click();
+    }
   });
   on('reg-email', 'keydown', (e) => {
     if ((e as KeyboardEvent).key === 'Enter') {

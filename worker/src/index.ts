@@ -10,6 +10,8 @@ import { verifyToken }               from './auth/jwt.js';
 import { getCards, setCards }        from './cards.js';
 import { getUser }                   from './lib/kv.js';
 
+export { CardexMagicLinkGate } from './auth/magic-gate.js';
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const requestOrigin = request.headers.get('Origin') ?? undefined;

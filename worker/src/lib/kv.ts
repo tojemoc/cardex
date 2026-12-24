@@ -44,16 +44,60 @@ export async function getAndDeleteChallenge(
 
 // ── Magic link ────────────────────────────────────────────────────────────────
 
-export const putMagicLink = (env: Env, token: string, data: MagicLinkData) =>
-  env.CARDEX_KV.put(`magiclink:${token}`, JSON.stringify(data), { expirationTtl: 900 });
+const MAGIC_TTL_SEC = 900;
 
+export function magicCodeKey(email: string, code: string): string {
+  const encodedEmail = encodeURIComponent(email.trim().toLowerCase());
+  return `cardex:magiccode:${encodedEmail}:${code.trim()}`;
+}
+
+/** Reserve and write a credential through its per-email gate; false means the passcode was already active. */
+export async function putMagicLink(env: Env, data: MagicLinkData): Promise<boolean> {
+  const id   = env.MAGIC_LINK_GATE.idFromName(`reserve:${data.email}`);
+  const stub = env.MAGIC_LINK_GATE.get(id);
+  const res  = await stub.fetch('https://magic-link-gate/reserve', {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(data),
+  });
+  if (!res.ok) return false;
+  const body = await res.json<{ ok?: boolean }>();
+  return body.ok === true;
+}
+
+/** Consume by long token, or by email-scoped six-digit passcode. */
 export async function getAndDeleteMagicLink(
   env:   Env,
-  token: string,
+  tokenOrCode: string,
+  emailForCode?: string,
 ): Promise<MagicLinkData | null> {
-  const data = await env.CARDEX_KV.get<MagicLinkData>(`magiclink:${token}`, 'json');
-  if (data) await env.CARDEX_KV.delete(`magiclink:${token}`);
-  return data;
+  const raw = tokenOrCode.trim();
+  if (!raw) return null;
+
+  const isCode = /^\d{6}$/.test(raw);
+  let primaryKey: string;
+  if (isCode) {
+    const email = emailForCode?.trim().toLowerCase();
+    if (!email) return null;
+    primaryKey = magicCodeKey(email, raw);
+  } else {
+    primaryKey = `magiclink:${raw}`;
+  }
+
+  // Peek only to route token and passcode representations to the same gate.
+  const peek = await env.CARDEX_KV.get<MagicLinkData>(primaryKey, 'json');
+  if (!peek) return null;
+
+  const id   = env.MAGIC_LINK_GATE.idFromName(peek.token || raw);
+  const stub = env.MAGIC_LINK_GATE.get(id);
+  const res = await stub.fetch('https://magic-link-gate/consume', {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ primaryKey }),
+  });
+  if (!res.ok) return null;
+  const body = await res.json<{ data: MagicLinkData | null }>();
+  return body.data ?? null;
 }
 
 // ── Passkey setup (email-confirmed registration) ────────────────────────────
