@@ -4,6 +4,7 @@ import { magicCodeKey } from '../lib/kv.js';
 const MAGIC_TTL_MS = 900_000;
 const RESERVATION_BUFFER_MS = 60_000;
 const CODE_ATTEMPT_LIMIT = 8;
+const DO_DELETE_BATCH_SIZE = 128;
 
 /**
  * Serializes passcode reservation and attempts per email, plus single-use
@@ -180,7 +181,9 @@ export class CardexMagicLinkGate {
         earliest = expires;
       }
     }
-    if (expiredKeys.length) await this.state.storage.delete(expiredKeys);
+    for (let index = 0; index < expiredKeys.length; index += DO_DELETE_BATCH_SIZE) {
+      await this.state.storage.delete(expiredKeys.slice(index, index + DO_DELETE_BATCH_SIZE));
+    }
 
     const cutoff = now - MAGIC_TTL_MS;
     const stored = await this.state.storage.get<number[]>('passcodeAttempts');
