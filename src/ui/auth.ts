@@ -20,6 +20,9 @@ import type { AuthResponse }           from '../types.js';
 
 type Panel = 'login' | 'register' | 'magic';
 
+let magicRecipient = '';
+let magicFlowId    = 0;
+
 export function showPanel(panel: Panel): void {
   const ids: Record<Panel, string> = {
     login:    'auth-login-panel',
@@ -30,6 +33,7 @@ export function showPanel(panel: Panel): void {
     const el = document.getElementById(id);
     if (el) el.style.display = key === panel ? 'flex' : 'none';
   }
+  if (panel !== 'magic') magicFlowId++;
   if (panel === 'magic') {
     resetMagicPanel();
     setTimeout(() => document.getElementById('magic-email')?.focus(), 50);
@@ -41,6 +45,8 @@ export function showPanel(panel: Panel): void {
 }
 
 function resetMagicPanel(): void {
+  magicFlowId++;
+  magicRecipient       = '';
   const emailEl = document.getElementById('magic-email') as HTMLInputElement | null;
   const codeEl  = document.getElementById('magic-code') as HTMLInputElement | null;
   const sendBtn = document.getElementById('magic-btn') as HTMLButtonElement | null;
@@ -218,9 +224,12 @@ export async function handleMagicSend(): Promise<void> {
   const btn = document.getElementById('magic-btn') as HTMLButtonElement;
   btn.disabled    = true;
   btn.textContent = 'Sending…';
+  magicRecipient  = '';
+  const flowId    = magicFlowId;
 
   try {
     const { ok, error } = await sendMagicLink(email);
+    if (flowId !== magicFlowId) return;
     if (error) { showAuthError('magic', error); return; }
     if (ok) {
       const codeEl  = document.getElementById('magic-code') as HTMLInputElement;
@@ -229,13 +238,14 @@ export async function handleMagicSend(): Promise<void> {
       btn.style.display      = 'none';
       codeEl.style.display   = '';
       codeBtn.style.display  = '';
+      magicRecipient         = email;
       showAuthSuccess('magic', `✉️ Sign-in email sent to ${email}. Open its button on this device, or enter its 6-digit passcode here.`);
       codeEl.focus();
     }
   } catch {
-    showAuthError('magic', 'Could not send email. Check your connection.');
+    if (flowId === magicFlowId) showAuthError('magic', 'Could not send email. Check your connection.');
   } finally {
-    if (btn.style.display !== 'none') {
+    if (flowId === magicFlowId && btn.style.display !== 'none') {
       btn.disabled    = false;
       btn.textContent = 'Send Magic Link';
     }
@@ -243,8 +253,13 @@ export async function handleMagicSend(): Promise<void> {
 }
 
 export async function handleMagicCodeVerify(): Promise<AuthResponse | null> {
-  const email = (document.getElementById('magic-email') as HTMLInputElement).value.trim();
-  const code  = (document.getElementById('magic-code') as HTMLInputElement).value.trim();
+  const email  = magicRecipient;
+  const flowId = magicFlowId;
+  const code   = (document.getElementById('magic-code') as HTMLInputElement).value.trim();
+  if (!email) {
+    showAuthError('magic', 'Request a sign-in email first');
+    return null;
+  }
   if (!/^\d{6}$/.test(code)) {
     showAuthError('magic', 'Enter the 6-digit passcode from the email');
     return null;
@@ -253,6 +268,7 @@ export async function handleMagicCodeVerify(): Promise<AuthResponse | null> {
   setLoading('magic-code-btn', true, 'Verify Passcode');
   try {
     const result = await verifyMagicToken(code, email);
+    if (flowId !== magicFlowId) return null;
     if (result.error || !result.token) {
       const msg = result.error === 'Link expired or already used'
         ? 'That passcode is invalid or expired. Check the email or request a new one.'
@@ -262,10 +278,12 @@ export async function handleMagicCodeVerify(): Promise<AuthResponse | null> {
     }
     return result;
   } catch {
-    showAuthError('magic', 'Verification failed — please try again.');
+    if (flowId === magicFlowId) {
+      showAuthError('magic', 'Verification failed — please try again.');
+    }
     return null;
   } finally {
-    setLoading('magic-code-btn', false, 'Verify Passcode');
+    if (flowId === magicFlowId) setLoading('magic-code-btn', false, 'Verify Passcode');
   }
 }
 

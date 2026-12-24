@@ -47,15 +47,22 @@ export async function getAndDeleteChallenge(
 const MAGIC_TTL_SEC = 900;
 
 export function magicCodeKey(email: string, code: string): string {
-  return `cardex:magiccode:${email.trim().toLowerCase()}:${code.trim()}`;
+  const encodedEmail = encodeURIComponent(email.trim().toLowerCase());
+  return `cardex:magiccode:${encodedEmail}:${code.trim()}`;
 }
 
-export async function putMagicLink(env: Env, data: MagicLinkData): Promise<void> {
-  const body = JSON.stringify(data);
-  await Promise.all([
-    env.CARDEX_KV.put(`magiclink:${data.token}`, body, { expirationTtl: MAGIC_TTL_SEC }),
-    env.CARDEX_KV.put(magicCodeKey(data.email, data.code), body, { expirationTtl: MAGIC_TTL_SEC }),
-  ]);
+/** Reserve and write a credential through its per-email gate; false means the passcode was already active. */
+export async function putMagicLink(env: Env, data: MagicLinkData): Promise<boolean> {
+  const id   = env.MAGIC_LINK_GATE.idFromName(`reserve:${data.email}`);
+  const stub = env.MAGIC_LINK_GATE.get(id);
+  const res  = await stub.fetch('https://magic-link-gate/reserve', {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(data),
+  });
+  if (!res.ok) return false;
+  const body = await res.json<{ ok?: boolean }>();
+  return body.ok === true;
 }
 
 /** Consume by long token, or by email-scoped six-digit passcode. */
