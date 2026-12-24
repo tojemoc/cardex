@@ -63,13 +63,17 @@
 
     <!-- Magic link -->
     <div class="auth-card" id="auth-magic-panel" style="display:none">
-      <div><h2>Magic Link</h2><p>Enter your email and we'll send a sign-in link. Works on any device, no password needed.</p></div>
+      <div><h2>Magic Link</h2><p>Enter your email and we'll send a sign-in email. Open its button on this device, or enter its passcode here.</p></div>
       <div class="auth-error"   id="magic-error"></div>
       <div class="auth-success" id="magic-success"></div>
       <input class="auth-input" type="email" id="magic-email" placeholder="your@email.com" autocomplete="email" />
+      <input class="auth-input" type="text" id="magic-code" placeholder="6-digit passcode" autocomplete="one-time-code" inputmode="numeric" maxlength="6" style="display:none" />
       <button class="passkey-btn" id="magic-btn">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         Send Magic Link
+      </button>
+      <button class="passkey-btn" id="magic-code-btn" style="display:none">
+        Verify Passcode
       </button>
       <div class="auth-link" id="back-to-login-2">← Back</div>
     </div>

@@ -50,6 +50,10 @@ export interface MagicLinkData {
   userId:  string;
   email:   string;
   expires: number;
+  /** Long URL token (base64url). */
+  token:   string;
+  /** Six-digit passcode for manual sign-in handoff. */
+  code:    string;
 }
 
 // ── Card shape (shared with frontend) ────────────────────────────────────────
@@ -77,6 +81,8 @@ export interface Tombstone {
 
 export interface Env {
   CARDEX_KV:       KVNamespace;
+  /** Per-credential gate for atomic single-use magic-link / passcode consume. */
+  MAGIC_LINK_GATE: DurableObjectNamespace;
   JWT_SECRET:      string;
   BREVO_API_KEY:   string;
   FRONTEND_ORIGIN: string;

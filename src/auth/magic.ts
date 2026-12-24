@@ -8,8 +8,8 @@ export async function sendMagicLink(email: string): Promise<{ ok: boolean; error
   return authMagicSend(email);
 }
 
-export async function verifyMagicToken(token: string): Promise<AuthResponse> {
-  return authMagicVerify(token);
+export async function verifyMagicToken(token: string, email?: string): Promise<AuthResponse> {
+  return authMagicVerify(token, email);
 }
 
 function delay(ms: number): Promise<void> {
