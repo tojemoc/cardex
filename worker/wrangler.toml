@@ -44,8 +44,8 @@ name = "MAGIC_LINK_GATE"
 class_name = "CardexMagicLinkGate"
 
 [env.staging.vars]
-FRONTEND_ORIGIN  = "https://cardex-staging.pages.dev"
-FRONTEND_RP_ID   = "cardex-staging.pages.dev"
+FRONTEND_ORIGIN = "https://cardex-staging.tjm.sk"
+FRONTEND_RP_ID  = "cardex-staging.tjm.sk"
 EMAIL_FROM       = "cardex@tjm.sk"
 EMAIL_FROM_NAME  = "Cardex Staging"
 
