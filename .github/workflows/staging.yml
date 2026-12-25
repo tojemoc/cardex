@@ -25,7 +25,9 @@ jobs:
 
       - name: Reject superseded staging deployment
         if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/')
-        run: test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)"
+        run: |
+          git fetch --depth=1 origin main
+          git diff --quiet HEAD FETCH_HEAD -- . ':(exclude,top).github' ':(exclude,glob,top)*.md'
 
       - uses: actions/setup-node@v6
         with:
@@ -59,7 +61,9 @@ jobs:
 
       - name: Reject superseded staging retry
         if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/') && github.run_attempt != 1
-        run: test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)"
+        run: |
+          git fetch --depth=1 origin main
+          git diff --quiet HEAD FETCH_HEAD -- . ':(exclude,top).github' ':(exclude,glob,top)*.md'
 
       - uses: actions/setup-node@v6
         with:
@@ -87,4 +91,4 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: worker
           # Deploys to the staging Pages project (separate from production)
-          command:   pages deploy ../dist --project-name=cardex-staging --branch=main
+          command:   pages deploy ../dist --project-name=cardex-staging ${{ startsWith(github.ref, 'refs/tags/') && '--branch=main' || '' }}
