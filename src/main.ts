@@ -125,6 +125,7 @@ function wire(): void {
   on('add-passkey-btn', 'click', () => void handleAccountAddPasskey());
   on('sign-out-btn', 'click', () => {
     if (!confirm('Sign out?')) return;
+    closeSheet('account-overlay');
     clearSession();
     showAuthScreen();
     showPanel('login');
