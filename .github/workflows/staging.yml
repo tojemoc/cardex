@@ -9,6 +9,11 @@ on:
       - '.github/**'
       - '*.md'
 
+concurrency:
+  group: staging-deployment
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   deploy-worker-staging:
     runs-on: self-hosted
@@ -17,6 +22,10 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+
+      - name: Reject superseded staging deployment
+        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/')
+        run: test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)"
 
       - uses: actions/setup-node@v6
         with:
@@ -48,6 +57,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Reject superseded staging retry
+        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/') && github.run_attempt != 1
+        run: test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)"
+
       - uses: actions/setup-node@v6
         with:
           node-version: lts/*
@@ -74,4 +87,4 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: worker
           # Deploys to the staging Pages project (separate from production)
-          command:   pages deploy ../dist --project-name=cardex-staging
+          command:   pages deploy ../dist --project-name=cardex-staging --branch=main

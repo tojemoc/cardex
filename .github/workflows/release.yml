@@ -100,13 +100,15 @@ jobs:
       actions: write
     steps:
       - uses: actions/github-script@v9
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
         with:
           script: |
             await github.rest.actions.createWorkflowDispatch({
               owner: context.repo.owner,
               repo: context.repo.repo,
               workflow_id: 'staging.yml',
-              ref: 'main',
+              ref: process.env.TAG,
             });
 
   deploy-worker-production:

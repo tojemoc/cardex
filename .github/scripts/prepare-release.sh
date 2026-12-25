@@ -22,6 +22,18 @@ if [[ -z "${GITHUB_RUN_ID:-}" ]]; then
   echo "GITHUB_RUN_ID is required" >&2
   exit 2
 fi
+if [[ -z "${GITHUB_SHA:-}" ]]; then
+  echo "GITHUB_SHA is required" >&2
+  exit 2
+fi
+if ! git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null; then
+  echo "Original workflow commit $GITHUB_SHA is not available" >&2
+  exit 1
+fi
+if ! git merge-base --is-ancestor "$GITHUB_SHA" HEAD; then
+  echo "Original workflow commit $GITHUB_SHA is not contained in main; refusing to continue" >&2
+  exit 1
+fi
 
 json_version() {
   node -e "const data=JSON.parse(require('fs').readFileSync(0,'utf8')); process.stdout.write(data.version)"
@@ -36,7 +48,7 @@ create_version_commit() {
 }
 
 reused=false
-if [[ -n "$latest_tag" && "$release_published" == "false" ]]; then
+if [[ -n "$latest_tag" ]]; then
   version="${latest_tag#v}"
   sha="$(git rev-parse "${latest_tag}^{}")"
   head_sha="$(git rev-parse HEAD)"
@@ -46,28 +58,41 @@ if [[ -n "$latest_tag" && "$release_published" == "false" ]]; then
     exit 1
   fi
 
+  release_run_id="$(git log -1 --format=%B "$sha" | sed -n 's/^Release-Run-Id: //p' | head -1)"
+  tag_was_at_dispatch=false
+  if git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
+    tag_was_at_dispatch=true
+  fi
+
   if [[ "${GITHUB_RUN_ATTEMPT:-1}" != "1" ]]; then
-    release_run_id="$(git log -1 --format=%B "$sha" | sed -n 's/^Release-Run-Id: //p' | head -1)"
-    if [[ "$release_run_id" != "$GITHUB_RUN_ID" ]]; then
-      echo "Release $latest_tag belongs to a different workflow run; refusing to adopt it" >&2
+    if [[ "$release_run_id" == "$GITHUB_RUN_ID" ]]; then
+      package_version="$(git show "$sha:package.json" | json_version)"
+      lock_version="$(git show "$sha:package-lock.json" | json_version)"
+      if [[ "$package_version" != "$version" || "$lock_version" != "$version" ]]; then
+        echo "Release $latest_tag version files do not match $version" >&2
+        exit 1
+      fi
+
+      echo "Reusing release commit $latest_tag"
+      reused=true
+    elif [[ "$tag_was_at_dispatch" == false ]]; then
+      echo "Release $latest_tag was created after this workflow run started; refusing to mint another release from a superseded run" >&2
       exit 1
     fi
+  fi
 
-    package_version="$(git show "$sha:package.json" | json_version)"
-    lock_version="$(git show "$sha:package-lock.json" | json_version)"
-    if [[ "$package_version" != "$version" || "$lock_version" != "$version" ]]; then
-      echo "Release $latest_tag version files do not match $version" >&2
-      exit 1
+  if [[ "$reused" == false ]]; then
+    if [[ "$release_published" == "false" ]]; then
+      if [[ "$sha" == "$head_sha" ]]; then
+        echo "Release $latest_tag has no published GitHub release. Re-run the failed jobs on its original workflow run, or advance main with a fix before starting another release." >&2
+        exit 1
+      fi
+
+      echo "Release $latest_tag is unpublished and behind main; treating it as abandoned and releasing forward"
+      create_version_commit
+    else
+      create_version_commit
     fi
-
-    echo "Reusing unfinished release commit $latest_tag"
-    reused=true
-  elif [[ "$sha" == "$head_sha" ]]; then
-    echo "Release $latest_tag has no published GitHub release. Re-run the failed jobs on its original workflow run, or advance main with a fix before starting another release." >&2
-    exit 1
-  else
-    echo "Release $latest_tag is unpublished and behind main; treating it as abandoned and releasing forward"
-    create_version_commit
   fi
 else
   create_version_commit
