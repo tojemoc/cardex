@@ -53,9 +53,15 @@ if [[ -n "$latest_tag" ]]; then
   sha="$(git rev-parse "${latest_tag}^{}")"
   head_sha="$(git rev-parse HEAD)"
 
+  legacy_published_tag=false
   if ! git merge-base --is-ancestor "$sha" HEAD; then
-    echo "Release $latest_tag is not contained in main; refusing to continue" >&2
-    exit 1
+    package_version="$(json_version < package.json)"
+    if [[ "$release_published" != "true" || "$package_version" != "$version" ]]; then
+      echo "Release $latest_tag is not contained in main; refusing to continue" >&2
+      exit 1
+    fi
+    legacy_published_tag=true
+    echo "Release $latest_tag is published outside main; using main's matching package version as the release baseline"
   fi
 
   release_run_id="$(git log -1 --format=%B "$sha" | sed -n 's/^Release-Run-Id: //p' | head -1)"
@@ -75,7 +81,7 @@ if [[ -n "$latest_tag" ]]; then
 
       echo "Reusing release commit $latest_tag"
       reused=true
-    elif [[ "$tag_was_at_dispatch" == false ]]; then
+    elif [[ "$legacy_published_tag" == false && "$tag_was_at_dispatch" == false ]]; then
       echo "Release $latest_tag was created after this workflow run started; refusing to mint another release from a superseded run" >&2
       exit 1
     fi
