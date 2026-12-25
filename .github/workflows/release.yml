@@ -1,25 +1,131 @@
 name: Release to Production
 
 on:
-  push:
-    tags:
-      - 'v*'   # triggers on v2.1.0, v2.2.0, etc.
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semantic version increment for this production release
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: self-hosted
+    name: Bump version
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+
+      - name: Require release from main
+        run: test "$GITHUB_REF" = "refs/heads/main"
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Inspect latest release tag
+        id: existing
+        run: |
+          git fetch --tags origin
+          echo "tag=$(git tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)" >> "$GITHUB_OUTPUT"
+
+      - name: Check release publication
+        id: published
+        uses: actions/github-script@v9
+        env:
+          TAG: ${{ steps.existing.outputs.tag }}
+        with:
+          script: |
+            const tag = process.env.TAG;
+            if (!tag) {
+              core.setOutput('published', 'false');
+              return;
+            }
+            try {
+              const release = await github.rest.repos.getReleaseByTag({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                tag,
+              });
+              core.setOutput('published', release.data.draft || release.data.prerelease ? 'false' : 'true');
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              core.setOutput('published', 'false');
+            }
+
+      - name: Prepare release version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+          LATEST_TAG: ${{ steps.existing.outputs.tag }}
+          RELEASE_PUBLISHED: ${{ steps.published.outputs.published }}
+        run: bash .github/scripts/prepare-release.sh "$BUMP" "$LATEST_TAG" "$RELEASE_PUBLISHED"
+
+      - name: Push version commit and tag
+        if: steps.version.outputs.reused != 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: git push --atomic origin HEAD:main "refs/tags/$TAG:refs/tags/$TAG"
+
+  dispatch-staging:
+    runs-on: self-hosted
+    name: Dispatch staging deployment
+    needs: version
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/github-script@v9
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'staging.yml',
+              ref: process.env.TAG,
+            });
+
   deploy-worker-production:
     runs-on: self-hosted
     name: Deploy Worker (production)
+    needs: version
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
         with:
-          # Fetch full history so we can resolve which branch the tag is on
           fetch-depth: 0
-          # Check out main explicitly — tag pushes otherwise leave the
-          # repo in detached HEAD, which Cloudflare Pages sees as "HEAD"
-          # instead of "main" and fails the production branch check.
-          ref: main
+          # Deploy the exact commit published by the version job.
+          ref: ${{ needs.version.outputs.sha }}
+
+      - name: Reject superseded release
+        run: bash .github/scripts/assert-production-release.sh "${{ needs.version.outputs.tag }}"
 
       - uses: actions/setup-node@v6
         with:
@@ -44,14 +150,19 @@ jobs:
   deploy-frontend-production:
     runs-on: self-hosted
     name: Deploy Frontend (production)
-    needs: deploy-worker-production
+    needs:
+      - version
+      - deploy-worker-production
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: main
+          ref: ${{ needs.version.outputs.sha }}
+
+      - name: Reject superseded release
+        run: bash .github/scripts/assert-production-release.sh "${{ needs.version.outputs.tag }}"
 
       - uses: actions/setup-node@v6
         with:
@@ -80,7 +191,29 @@ jobs:
           workingDirectory: worker
           command:   pages deploy ../dist --project-name=vibecoded-stocard --branch=main
 
+  publish-release:
+    runs-on: self-hosted
+    name: Publish GitHub release
+    needs:
+      - version
+      - deploy-worker-production
+      - deploy-frontend-production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.version.outputs.sha }}
+
+      - name: Reject superseded release
+        run: bash .github/scripts/assert-production-release.sh "${{ needs.version.outputs.tag }}"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ needs.version.outputs.sha }}
+          prerelease: false
           generate_release_notes: true

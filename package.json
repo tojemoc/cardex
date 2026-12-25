@@ -7,8 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "type-check": "tsc --noEmit",
-    "release": "npm version patch && git push && git push --tags"
+    "type-check": "tsc --noEmit"
   },
   "devDependencies": {
     "@types/qrcode": "^1.5.6",
